@@ -1,174 +1,143 @@
 /**
- * Data Management & LocalStorage Handler
- * MPK MAN 1 JEMBER Aspirasi System + Auth Store
+ * Data Management & Backend API Handler (Realtime SSE + SQLite Backend)
+ * MPK MAN 1 JEMBER Aspirasi System + Secure Auth Store
  */
-
-const STORAGE_KEY = 'mpk_man1jember_aspirasi_v1';
-const AUTH_STORAGE_KEY = 'mpk_man1jember_current_user_v1';
-
-// Initial realistic default data
-const INITIAL_QUESTIONS = [
-  {
-    id: "MPK-9041",
-    category: "Fasilitas",
-    question: "Apakah kipas angin dan proyektor di beberapa ruang kelas lantai 2 gedung barat bisa dijadwalkan perawatan rutin? Terkadang proyektor mendadak mati di tengah jam pelajaran.",
-    createdAt: "16 Nov 2026, 08:30 WIB",
-    status: "answered", // 'answered' | 'in_review' | 'pending'
-    officialAnswer: "Assalamu'alaikum wr. wb. Terima kasih atas aspirasinya! Komisi B (Sarana & Prasarana) telah berkoordinasi langsung dengan pihak Waka Sarpras pada hari Senin kemarin. Tim teknisi madrasah telah menjadwalkan pengecekan dan penggantian kabel HDMI/power untuk ruang kelas lantai 2 mulai akhir pekan ini.",
-    answeredAt: "17 Nov 2026, 13:45 WIB",
-    answeredBy: "Komisi B (Sarpras & Advokasi) MPK",
-    upvotes: 28
-  },
-  {
-    id: "MPK-8820",
-    category: "Kesiswaan",
-    question: "Untuk kegiatan Class Meeting semester ini, apakah cabang e-sports dan lomba debat keislaman bisa dimasukkan ke dalam daftar lomba antarkelas?",
-    createdAt: "15 Nov 2026, 14:10 WIB",
-    status: "answered",
-    officialAnswer: "Terima kasih atas usulannya yang sangat kreatif! Aspirasi ini telah kami bahas bersama pengurus OSIS bidang Olahraga & Seni. Cabang e-sports (Mobile Legends) dan Debat Keislaman telah disetujui masuk juknis Class Meeting tahun ini dengan panduan teknis yang akan diumumkan segera.",
-    answeredAt: "16 Nov 2026, 10:20 WIB",
-    answeredBy: "Presidium Komisi C (Pengawasan OSIS & Event)",
-    upvotes: 45
-  },
-  {
-    id: "MPK-8715",
-    category: "Program Kerja",
-    question: "Bagaimana alur dan transparansi bagi organisasi/ekstrakurikuler yang ingin mengajukan proposal kegiatan ke pihak MPK untuk peninjauan anggaran?",
-    createdAt: "14 Nov 2026, 11:05 WIB",
-    status: "answered",
-    officialAnswer: "Alur pengajuan proposal kegiatan ekskul dapat diajukan minimal H-14 kegiatan ke Komisi Pengawasan & Anggaran MPK melalui ruang sekretariat MPK atau via email resmi MPK. Bagan SOP alur proposal juga telah kami tempel di mading madrasah dan highlight IG @mpkman1jember.",
-    answeredAt: "15 Nov 2026, 09:00 WIB",
-    answeredBy: "Badan Pengurus Harian (BPH) MPK",
-    upvotes: 19
-  },
-  {
-    id: "MPK-8604",
-    category: "Akademik",
-    question: "Apakah jam buka perpustakaan madrasah bisa diperpanjang hingga pukul 16.30 WIB untuk siswa yang ingin belajar mandiri atau mengerjakan tugas kelompok sepulang sekolah?",
-    createdAt: "17 Nov 2026, 15:20 WIB",
-    status: "in_review",
-    officialAnswer: "Aspirasi sedang dalam tahap audiensi dengan Kepala Perpustakaan MAN 1 Jember dan Waka Kurikulum terkait ketersediaan staf pendamping perpustakaan sore hari. Hasil audiensi akan segera diumumkan di sini.",
-    answeredAt: "18 Nov 2026, 08:30 WIB",
-    answeredBy: "Komisi A (Aspirasi & Kebijakan Madrasah)",
-    upvotes: 32
-  },
-  {
-    id: "MPK-8501",
-    category: "Umum",
-    question: "Apakah boleh diadakan sesi 'Curhat Bersama MPK' secara luring tiap bulan agar siswa bisa langsung berdialog santai tanpa rasa canggung?",
-    createdAt: "18 Nov 2026, 09:15 WIB",
-    status: "pending",
-    officialAnswer: null,
-    answeredAt: null,
-    answeredBy: null,
-    upvotes: 12
-  }
-];
 
 class AspirasiStore {
   constructor() {
-    this.init();
+    this.items = [];
+    this.eventSource = null;
+    this.listeners = [];
   }
 
-  init() {
-    if (!localStorage.getItem(STORAGE_KEY)) {
-      this.saveAll(INITIAL_QUESTIONS);
+  onChange(callback) {
+    if (typeof callback === 'function') {
+      this.listeners.push(callback);
+    }
+  }
+
+  notifyListeners(eventInfo = {}) {
+    this.listeners.forEach(cb => {
+      try {
+        cb(eventInfo);
+      } catch (e) {
+        console.error('Listener error:', e);
+      }
+    });
+  }
+
+  async fetchAll() {
+    try {
+      const res = await fetch('/api/aspirasi', { cache: 'no-store' });
+      if (!res.ok) throw new Error('Gagal memuat data aspirasi');
+      const data = await res.json();
+      this.items = Array.isArray(data.items) ? data.items : [];
+      return this.items;
+    } catch (e) {
+      console.error('Gagal mengambil data dari server:', e);
+      return this.items;
     }
   }
 
   getAll() {
-    try {
-      const data = localStorage.getItem(STORAGE_KEY);
-      return data ? JSON.parse(data) : INITIAL_QUESTIONS;
-    } catch (e) {
-      console.error("Gagal membaca LocalStorage:", e);
-      return INITIAL_QUESTIONS;
+    return this.items;
+  }
+
+  async addQuestion(questionText, category = "Umum", authorName = "") {
+    const res = await fetch('/api/aspirasi', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        question: questionText.trim(),
+        category: category || "Umum",
+        authorName: authorName.trim() || "Anonim"
+      })
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      throw new Error(data.error || 'Gagal mengirim aspirasi');
     }
+    await this.fetchAll();
+    this.notifyListeners({ type: 'local_add', item: data.item });
+    return data.item;
   }
 
-  saveAll(items) {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(items));
-    } catch (e) {
-      console.error("Gagal menyimpan ke LocalStorage:", e);
+  async answerQuestion(id, answerText, status = "answered", answeredBy = "Pengurus MPK MAN 1 Jember") {
+    const res = await fetch(`/api/aspirasi/${encodeURIComponent(id)}/answer`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'same-origin',
+      body: JSON.stringify({
+        answerText: answerText.trim(),
+        status: status,
+        answeredBy: answeredBy.trim()
+      })
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      throw new Error(data.error || 'Gagal menyimpan jawaban');
     }
+    await this.fetchAll();
+    this.notifyListeners({ type: 'local_answer', item: data.item });
+    return data.item;
   }
 
-  addQuestion(questionText, category = "Umum", authorName = "") {
-    const items = this.getAll();
-    const randomNum = Math.floor(1000 + Math.random() * 9000);
-    const newId = `MPK-${randomNum}`;
-    
-    const now = new Date();
-    const formattedDate = now.toLocaleDateString('id-ID', {
-      day: 'numeric',
-      month: 'short',
-      year: 'numeric'
-    }) + ', ' + now.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }) + ' WIB';
-
-    const newItem = {
-      id: newId,
-      category: category || "Umum",
-      question: questionText.trim(),
-      authorPrivateName: authorName.trim() || "Anonim",
-      createdAt: formattedDate,
-      status: "pending",
-      officialAnswer: null,
-      answeredAt: null,
-      answeredBy: null,
-      upvotes: 0
-    };
-
-    items.unshift(newItem);
-    this.saveAll(items);
-    return newItem;
+  async upvote(id) {
+    const res = await fetch(`/api/aspirasi/${encodeURIComponent(id)}/upvote`, {
+      method: 'POST'
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      throw new Error(data.error || 'Gagal mendukung aspirasi');
+    }
+    const target = this.items.find(i => i.id === id);
+    if (target) target.upvotes = data.upvotes;
+    this.notifyListeners({ type: 'local_upvote', id });
+    return data.upvotes;
   }
 
-  answerQuestion(id, answerText, status = "answered", answeredBy = "Pengurus MPK MAN 1 Jember") {
-    const items = this.getAll();
-    const index = items.findIndex(item => item.id === id);
-    if (index === -1) return false;
-
-    const now = new Date();
-    const formattedDate = now.toLocaleDateString('id-ID', {
-      day: 'numeric',
-      month: 'short',
-      year: 'numeric'
-    }) + ', ' + now.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }) + ' WIB';
-
-    items[index].status = status;
-    items[index].officialAnswer = answerText.trim();
-    items[index].answeredAt = formattedDate;
-    items[index].answeredBy = answeredBy.trim() || "Pengurus MPK MAN 1 Jember";
-
-    this.saveAll(items);
-    return items[index];
-  }
-
-  upvote(id) {
-    const items = this.getAll();
-    const index = items.findIndex(item => item.id === id);
-    if (index === -1) return false;
-
-    items[index].upvotes = (items[index].upvotes || 0) + 1;
-    this.saveAll(items);
-    return items[index].upvotes;
-  }
-
-  deleteQuestion(id) {
-    let items = this.getAll();
-    items = items.filter(item => item.id !== id);
-    this.saveAll(items);
+  async deleteQuestion(id) {
+    const res = await fetch(`/api/aspirasi/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+      credentials: 'same-origin'
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      throw new Error(data.error || 'Gagal menghapus aspirasi');
+    }
+    await this.fetchAll();
+    this.notifyListeners({ type: 'local_delete', id });
     return true;
   }
 
-  resetToDefault() {
-    this.saveAll(INITIAL_QUESTIONS);
-    return INITIAL_QUESTIONS;
+  async resetToDefault() {
+    const res = await fetch('/api/admin/reset', {
+      method: 'POST',
+      credentials: 'same-origin'
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      throw new Error(data.error || 'Gagal mereset data');
+    }
+    await this.fetchAll();
+    this.notifyListeners({ type: 'local_reset' });
+    return this.items;
+  }
+
+  async exportAll() {
+    const res = await fetch('/api/admin/export', {
+      credentials: 'same-origin',
+      cache: 'no-store'
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      throw new Error(data.error || 'Gagal mengekspor data');
+    }
+    return data.items || [];
   }
 
   getStats() {
-    const items = this.getAll();
+    const items = this.items || [];
     const total = items.length;
     const answered = items.filter(item => item.status === 'answered').length;
     const inReview = items.filter(item => item.status === 'in_review').length;
@@ -177,66 +146,89 @@ class AspirasiStore {
 
     return { total, answered, inReview, pending, percentage };
   }
+
+  subscribeRealtime() {
+    if (this.eventSource) {
+      this.eventSource.close();
+    }
+
+    this.eventSource = new EventSource('/api/events');
+
+    this.eventSource.addEventListener('update', async (event) => {
+      try {
+        const info = JSON.parse(event.data || '{}');
+        await this.fetchAll();
+        this.notifyListeners(info);
+      } catch (e) {
+        console.error('Error processing SSE update:', e);
+      }
+    });
+
+    this.eventSource.onerror = () => {
+      // EventSource automatically reconnects; fallback refresh after short delay
+      setTimeout(() => {
+        if (this.eventSource && this.eventSource.readyState === EventSource.CLOSED) {
+          this.subscribeRealtime();
+        }
+      }, 4000);
+    };
+  }
 }
 
 /* =========================================================================
-   AUTH STORE (USER LOGIN: ADMIN & SEKRE)
+   AUTH STORE (SERVER-SIDE SESSION + PBKDF2 + ANTI-BRUTEFORCE)
    ========================================================================= */
-const AUTH_USERS = {
-  admin: {
-    username: 'admin',
-    password: 'admin123',
-    role: 'admin',
-    name: 'Administrator MPK',
-    roleTitle: 'Admin Utama (Akses Penuh)',
-    badgeClass: 'user-badge-admin'
-  },
-  sekre: {
-    username: 'sekre',
-    password: 'sekre123',
-    role: 'sekre',
-    name: 'Sekretariat MPK',
-    roleTitle: 'Sekretaris (Khusus Menjawab)',
-    badgeClass: 'user-badge-sekre'
-  }
-};
-
 class AuthStore {
   constructor() {
-    this.currentUser = this.loadUser();
+    this.currentUser = null;
   }
 
-  loadUser() {
+  async fetchMe() {
     try {
-      const data = localStorage.getItem(AUTH_STORAGE_KEY);
-      return data ? JSON.parse(data) : null;
+      const res = await fetch('/api/auth/me', {
+        credentials: 'same-origin',
+        cache: 'no-store'
+      });
+      if (!res.ok) {
+        this.currentUser = null;
+        return null;
+      }
+      const data = await res.json();
+      this.currentUser = data.user || null;
+      return this.currentUser;
     } catch (e) {
+      this.currentUser = null;
       return null;
     }
   }
 
-  login(username, password) {
-    const u = username.toLowerCase().trim();
-    const p = password.trim();
-
-    if (AUTH_USERS[u] && AUTH_USERS[u].password === p) {
-      const userData = {
-        username: AUTH_USERS[u].username,
-        role: AUTH_USERS[u].role,
-        name: AUTH_USERS[u].name,
-        roleTitle: AUTH_USERS[u].roleTitle,
-        badgeClass: AUTH_USERS[u].badgeClass
-      };
-      localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(userData));
-      this.currentUser = userData;
-      return userData;
+  async login(username, password) {
+    const res = await fetch('/api/auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'same-origin',
+      body: JSON.stringify({
+        username: username.trim(),
+        password: password.trim()
+      })
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      throw new Error(data.error || 'Username atau password salah.');
     }
-    return null;
+    this.currentUser = data.user;
+    return this.currentUser;
   }
 
-  logout() {
-    localStorage.removeItem(AUTH_STORAGE_KEY);
-    this.currentUser = null;
+  async logout() {
+    try {
+      await fetch('/api/auth/logout', {
+        method: 'POST',
+        credentials: 'same-origin'
+      });
+    } finally {
+      this.currentUser = null;
+    }
   }
 
   getUser() {

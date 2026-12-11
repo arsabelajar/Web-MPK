@@ -8,13 +8,26 @@ let currentFilterStatus = 'all';
 let activeModalQuestionId = null;
 
 // Initialize on DOM load
-document.addEventListener('DOMContentLoaded', () => {
+document.addEventListener('DOMContentLoaded', async () => {
   initRouting();
   initModalListeners();
+
+  await Promise.all([
+    window.authStore.fetchMe(),
+    window.aspirasiStore.fetchAll()
+  ]);
+
   renderAuthUI();
   renderCounters();
   renderRoleBanner();
   renderQuestionsList();
+
+  // Subscribe to realtime updates from server (SSE)
+  window.aspirasiStore.onChange(() => {
+    renderCounters();
+    renderQuestionsList();
+  });
+  window.aspirasiStore.subscribeRealtime();
 });
 
 function initModalListeners() {
@@ -34,32 +47,68 @@ function initModalListeners() {
 }
 
 /* =========================================================================
-   1. PAGE ROUTING & NAVIGATION
+   1. PAGE ROUTING & NAVIGATION (SUBFOLDER URLS: /, /kotaksaran, /pengumuman)
    ========================================================================= */
-function initRouting() {
-  window.addEventListener('hashchange', handleHashRoute);
-  
-  const initialHash = window.location.hash.replace('#', '');
-  if (['portofolio', 'kotak-saran', 'jawaban'].includes(initialHash)) {
-    switchPage(initialHash, false);
-  } else {
-    switchPage('portofolio', false);
-  }
-}
+const PAGE_TO_PATH = {
+  'portofolio': '/',
+  'kotak-saran': '/kotaksaran',
+  'jawaban': '/pengumuman'
+};
 
-function handleHashRoute() {
+const PATH_TO_PAGE = {
+  '/': 'portofolio',
+  '/portofolio': 'portofolio',
+  '/kotaksaran': 'kotak-saran',
+  '/pengumuman': 'jawaban'
+};
+
+function getPageFromLocation() {
+  const cleanPath = window.location.pathname.replace(/\/+$/, '') || '/';
+  if (PATH_TO_PAGE[cleanPath]) {
+    return PATH_TO_PAGE[cleanPath];
+  }
+  // Support legacy hash links if someone opens #kotak-saran or #jawaban
   const hash = window.location.hash.replace('#', '');
-  if (['portofolio', 'kotak-saran', 'jawaban'].includes(hash)) {
-    switchPage(hash, false);
+  if (PAGE_TO_PATH[hash]) {
+    return hash;
   }
+  return 'portofolio';
 }
 
-function switchPage(pageId, updateHash = true) {
+function initRouting() {
+  if (window.location.protocol === 'file:') {
+    window.addEventListener('hashchange', () => {
+      switchPage(getPageFromLocation(), false);
+    });
+    switchPage(getPageFromLocation(), false);
+    return;
+  }
+
+  window.addEventListener('popstate', () => {
+    switchPage(getPageFromLocation(), false);
+  });
+
+  const initialPage = getPageFromLocation();
+  const targetPath = PAGE_TO_PATH[initialPage] || '/';
+  if (window.location.pathname !== targetPath || window.location.hash) {
+    history.replaceState({ pageId: initialPage }, '', targetPath);
+  }
+  switchPage(initialPage, false);
+}
+
+function switchPage(pageId, updateUrl = true) {
   const validPages = ['portofolio', 'kotak-saran', 'jawaban'];
   if (!validPages.includes(pageId)) return;
 
-  if (updateHash) {
-    window.location.hash = pageId;
+  if (updateUrl) {
+    if (window.location.protocol === 'file:') {
+      window.location.hash = pageId;
+    } else {
+      const targetPath = PAGE_TO_PATH[pageId] || '/';
+      if (window.location.pathname !== targetPath) {
+        history.pushState({ pageId }, '', targetPath);
+      }
+    }
   }
 
   // Update Page View Sections
@@ -189,7 +238,7 @@ function closeLoginModal() {
   if (modal) modal.classList.remove('open');
 }
 
-function handleLoginSubmit(event) {
+async function handleLoginSubmit(event) {
   event.preventDefault();
 
   const uInput = document.getElementById('login-username');
@@ -197,25 +246,26 @@ function handleLoginSubmit(event) {
   const u = uInput.value.trim();
   const p = pInput.value.trim();
 
-  const loggedUser = window.authStore.login(u, p);
-  if (loggedUser) {
+  try {
+    const loggedUser = await window.authStore.login(u, p);
     closeLoginModal();
+    if (pInput) pInput.value = '';
     renderAuthUI();
     renderRoleBanner();
     renderQuestionsList();
-    
+
     if (loggedUser.role === 'admin') {
       showToast(`Selamat datang, Administrator MPK! Hak akses penuh aktif.`, 'success');
     } else {
       showToast(`Selamat datang, Sekretariat MPK! Mode menjawab aspirasi aktif.`, 'success');
     }
-  } else {
-    showToast('Username atau password salah. Akses ditolak.', 'warning');
+  } catch (err) {
+    showToast(err.message || 'Username atau password salah. Akses ditolak.', 'warning');
   }
 }
 
-function handleLogout() {
-  window.authStore.logout();
+async function handleLogout() {
+  await window.authStore.logout();
   renderAuthUI();
   renderRoleBanner();
   renderQuestionsList();
@@ -332,7 +382,7 @@ function toggleAnonymousInput(checkbox) {
   }
 }
 
-function handleFormSubmit(event) {
+async function handleFormSubmit(event) {
   event.preventDefault();
 
   const authorInput = document.getElementById('input-author-name');
@@ -353,16 +403,8 @@ function handleFormSubmit(event) {
   submitBtn.disabled = true;
   submitBtn.innerHTML = '<span>Mengirimkan pesan...</span>';
 
-  setTimeout(() => {
-    // Save to LocalStorage Store
-    const savedItem = window.aspirasiStore.addQuestion(question, category, authorName);
-
-    // Reset button
-    submitBtn.disabled = false;
-    submitBtn.innerHTML = `
-      <svg viewBox="0 0 24 24" style="width:16px;height:16px;fill:currentColor;"><path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z"/></svg>
-      <span>Kirim Pesan / Pertanyaan Sekarang</span>
-    `;
+  try {
+    const savedItem = await window.aspirasiStore.addQuestion(question, category, authorName);
 
     // Reset form
     document.getElementById('feedback-form').reset();
@@ -379,7 +421,15 @@ function handleFormSubmit(event) {
 
     // Show standalone confirmation modal with Ticket ID
     openConfirmModal(savedItem.id);
-  }, 400);
+  } catch (err) {
+    showToast(err.message || 'Gagal mengirim aspirasi ke server.', 'warning');
+  } finally {
+    submitBtn.disabled = false;
+    submitBtn.innerHTML = `
+      <svg viewBox="0 0 24 24" style="width:16px;height:16px;fill:currentColor;"><path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z"/></svg>
+      <span>Kirim Pesan / Pertanyaan Sekarang</span>
+    `;
+  }
 }
 
 function openConfirmModal(ticketId) {
@@ -628,11 +678,13 @@ function renderQuestionsList() {
 /* =========================================================================
    6. ACTIONS: UPVOTE, ANSWER, DELETE, EXPORT
    ========================================================================= */
-function upvoteQuestion(id) {
-  const newVotes = window.aspirasiStore.upvote(id);
-  if (newVotes !== false) {
+async function upvoteQuestion(id) {
+  try {
+    await window.aspirasiStore.upvote(id);
     renderQuestionsList();
     showToast('Terima kasih telah mendukung aspirasi ini!', 'success');
+  } catch (err) {
+    showToast(err.message || 'Gagal mendukung aspirasi.', 'warning');
   }
 }
 
@@ -683,7 +735,7 @@ function closeAnswerModal() {
   activeModalQuestionId = null;
 }
 
-function saveAnswerFromModal() {
+async function saveAnswerFromModal() {
   if (!activeModalQuestionId) return;
 
   const status = document.getElementById('modal-input-status').value;
@@ -695,58 +747,73 @@ function saveAnswerFromModal() {
     return;
   }
 
-  window.aspirasiStore.answerQuestion(activeModalQuestionId, answer, status, responder);
-  closeAnswerModal();
-
-  renderCounters();
-  renderQuestionsList();
-  showToast('Tanggapan resmi berhasil dipublikasikan di Page 3!', 'success');
+  try {
+    await window.aspirasiStore.answerQuestion(activeModalQuestionId, answer, status, responder);
+    closeAnswerModal();
+    renderCounters();
+    renderQuestionsList();
+    showToast('Tanggapan resmi berhasil dipublikasikan di /pengumuman!', 'success');
+  } catch (err) {
+    showToast(err.message || 'Gagal menyimpan tanggapan.', 'warning');
+  }
 }
 
-function deleteQuestionItem(id) {
+async function deleteQuestionItem(id) {
   if (!window.authStore.isAdmin()) {
     showToast('Akses ditolak: Hanya Admin yang berhak menghapus pertanyaan.', 'warning');
     return;
   }
 
   if (confirm(`[Hak Admin] Yakin ingin menghapus pertanyaan #${id}?`)) {
-    window.aspirasiStore.deleteQuestion(id);
-    renderCounters();
-    renderQuestionsList();
-    showToast('Pertanyaan berhasil dihapus oleh Admin.', 'success');
+    try {
+      await window.aspirasiStore.deleteQuestion(id);
+      renderCounters();
+      renderQuestionsList();
+      showToast('Pertanyaan berhasil dihapus oleh Admin.', 'success');
+    } catch (err) {
+      showToast(err.message || 'Gagal menghapus pertanyaan.', 'warning');
+    }
   }
 }
 
-function resetDataDemo() {
+async function resetDataDemo() {
   if (!window.authStore.isAdmin()) {
     showToast('Hanya Admin yang berhak mereset data demo.', 'warning');
     return;
   }
 
   if (confirm('[Hak Admin] Pulihkan data contoh bawaan? Seluruh aspirasi baru akan direset.')) {
-    window.aspirasiStore.resetToDefault();
-    renderCounters();
-    renderQuestionsList();
-    showToast('Data contoh bawaan berhasil dipulihkan.', 'success');
+    try {
+      await window.aspirasiStore.resetToDefault();
+      renderCounters();
+      renderQuestionsList();
+      showToast('Data contoh bawaan berhasil dipulihkan.', 'success');
+    } catch (err) {
+      showToast(err.message || 'Gagal mereset data.', 'warning');
+    }
   }
 }
 
-function exportDataJSON() {
+async function exportDataJSON() {
   if (!window.authStore.isAdmin()) {
     showToast('Hanya Admin yang berhak mengekspor data.', 'warning');
     return;
   }
 
-  const items = window.aspirasiStore.getAll();
-  const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(items, null, 2));
-  const downloadAnchor = document.createElement('a');
-  downloadAnchor.setAttribute("href", dataStr);
-  downloadAnchor.setAttribute("download", `rekap-aspirasi-mpk-${new Date().toISOString().slice(0,10)}.json`);
-  document.body.appendChild(downloadAnchor);
-  downloadAnchor.click();
-  downloadAnchor.remove();
+  try {
+    const items = await window.aspirasiStore.exportAll();
+    const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(items, null, 2));
+    const downloadAnchor = document.createElement('a');
+    downloadAnchor.setAttribute("href", dataStr);
+    downloadAnchor.setAttribute("download", `rekap-aspirasi-mpk-${new Date().toISOString().slice(0,10)}.json`);
+    document.body.appendChild(downloadAnchor);
+    downloadAnchor.click();
+    downloadAnchor.remove();
 
-  showToast('File rekap data aspirasi berhasil diunduh.', 'success');
+    showToast('File rekap data aspirasi berhasil diunduh.', 'success');
+  } catch (err) {
+    showToast(err.message || 'Gagal mengekspor data.', 'warning');
+  }
 }
 
 /* =========================================================================

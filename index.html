@@ -5,6 +5,11 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>MPK MAN 1 JEMBER - Sinergi, Aspiratif & Transparan</title>
+  <script>
+    if (window.location.protocol !== 'file:') {
+      document.write('<base href="/">');
+    }
+  </script>
 
   <!-- Favicon -->
   <link rel="icon" type="image/png" href="favicon.png">
@@ -22,7 +27,7 @@
       <div class="nav-wrapper">
 
         <!-- Brand Logo -->
-        <a href="#portofolio" onclick="switchPage('portofolio')" class="brand">
+        <a href="/" onclick="switchPage('portofolio'); return false;" class="brand">
           <img src="logo-mpk.png" alt="Logo MPK MAN 1 JEMBER" class="brand-logo-img">
           <div class="brand-text">
             <h1>MPK <span>MAN 1 JEMBER</span> <span class="brand-tag">Resmi</span></h1>
