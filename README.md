@@ -8,25 +8,6 @@ Aplikasi web interaktif dan modern yang dirancang khusus untuk **MPK (Majelis Pe
 
 Login bersifat **opsional**. Pengunjung umum (siswa/guru) tetap dapat menjelajahi portofolio (Page 1), mengirim saran (Page 2), serta membaca dan mendukung (*upvote*) jawaban di Page 3 tanpa harus login.
 
-Terdapat 2 jenis akun pengurus yang dapat masuk:
-
-### 1. Akun `admin` (Administrator Utama)
-- **Kredensial Demo:** Username: `admin` | Password: `admin123` *(atau cukup `admin`)*
-- **Wewenang & Fitur:**
-  - ✅ **Menjawab Aspirasi:** Menulis tanggapan resmi, memperbarui status (*Sudah Terjawab*, *Sedang Ditinjau*, *Menunggu Respon*), serta menentukan komisi penanggung jawab.
-  - ✅ **Edit Tanggapan:** Memperbarui jawaban yang telah diterbitkan sebelumnya.
-  - ✅ **Hapus Aspirasi:** Menghapus pesan/pertanyaan yang tidak layak dari daftar.
-  - ✅ **Unduh Rekap Data:** Mengekspor seluruh data aspirasi ke format file `.json`.
-  - ✅ **Reset Database:** Mengembalikan data demo awal kapan saja.
-
-### 2. Akun `sekre` (Sekretariat MPK)
-- **Kredensial:** Username: `sekre` | Password: `sekre123`
-- **Wewenang & Fitur:**
-  - ✅ **Khusus Menjawab Pertanyaan:** Menulis dan mempublikasikan tanggapan resmi MPK atas pertanyaan siswa.
-  - ❌ **Tidak Bisa Menghapus:** Tombol hapus disembunyikan demi menjaga integritas data.
-  - ❌ **Tidak Memiliki Akses Kelola Sistem:** Tidak dapat mereset database atau mengelola konfigurasi administratif.
-
-> **🔒 Keamanan Form Login:** Kotak login dirancang tertutup dan bersih tanpa menampilkan akun/password publik, sehingga hanya pihak pengurus MPK yang mengetahui kredensial yang dapat masuk.
 
 ---
 
@@ -71,12 +52,5 @@ Terdapat 2 jenis akun pengurus yang dapat masuk:
 ## 📁 Struktur Berkas
 
 ```
-Web mpk/
-├── index.html       # Antarmuka 3 Halaman + Modal Login & Banner Role
-├── css/
-│   └── styles.css   # 100% Standalone CSS (Offline Ready & Responsive)
-├── js/
-│   ├── data.js      # LocalStorage Handler, AspirasiStore & AuthStore (Admin/Sekre)
-│   └── app.js       # Logika Otentikasi, Hak Akses Role, Filter, & Form Handler
-└── README.md        # Panduan lengkap penggunaan
+
 ```
