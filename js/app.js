@@ -530,9 +530,11 @@ function renderQuestionsList() {
 
   // Keyword / Ticket ID Search
   if (query) {
+    const cleanIdQuery = query.replace(/^#+/, '');
     items = items.filter(item => {
       const matchQ = item.question.toLowerCase().includes(query);
-      const matchId = item.id.toLowerCase().includes(query);
+      const itemIdLower = item.id.toLowerCase();
+      const matchId = itemIdLower.includes(cleanIdQuery) || `#${itemIdLower}`.includes(query);
       const matchCat = item.category.toLowerCase().includes(query);
       const matchAns = item.officialAnswer ? item.officialAnswer.toLowerCase().includes(query) : false;
       return matchQ || matchId || matchCat || matchAns;

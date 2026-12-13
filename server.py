@@ -197,11 +197,6 @@ def init_db():
                 """
             )
 
-            # Seed default aspirasi if empty
-            count_q = cur.execute("SELECT COUNT(*) FROM aspirasi").fetchone()[0]
-            if count_q == 0:
-                seed_initial_questions(cur)
-
             # Seed default users if empty (passwords stored as PBKDF2-HMAC-SHA256 hashes)
             count_u = cur.execute("SELECT COUNT(*) FROM users").fetchone()[0]
             if count_u == 0:
