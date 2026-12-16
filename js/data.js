@@ -8,6 +8,7 @@ class AspirasiStore {
     this.items = [];
     this.eventSource = null;
     this.listeners = [];
+    this.lastError = null;
   }
 
   onChange(callback) {
@@ -27,14 +28,16 @@ class AspirasiStore {
   }
 
   async fetchAll() {
+    this.lastError = null;
     try {
       const res = await fetch('/api/aspirasi', { cache: 'no-store' });
-      if (!res.ok) throw new Error('Gagal memuat data aspirasi');
+      if (!res.ok) throw new Error('Gagal memuat data aspirasi dari server.');
       const data = await res.json();
       this.items = Array.isArray(data.items) ? data.items : [];
       return this.items;
     } catch (e) {
       console.error('Gagal mengambil data dari server:', e);
+      this.lastError = e.message || 'Tidak dapat terhubung ke server aspirasi.';
       return this.items;
     }
   }

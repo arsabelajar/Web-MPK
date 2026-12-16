@@ -6,21 +6,14 @@
 // Application State
 let currentFilterStatus = 'all';
 let activeModalQuestionId = null;
+let isLoadingAspirasi = true;
+let lastFocusedElement = null;
 
 // Initialize on DOM load
 document.addEventListener('DOMContentLoaded', async () => {
   initRouting();
   initModalListeners();
-
-  await Promise.all([
-    window.authStore.fetchMe(),
-    window.aspirasiStore.fetchAll()
-  ]);
-
-  renderAuthUI();
-  renderCounters();
-  renderRoleBanner();
-  renderQuestionsList();
+  await loadInitialData();
 
   // Subscribe to realtime updates from server (SSE)
   window.aspirasiStore.onChange(() => {
@@ -30,20 +23,63 @@ document.addEventListener('DOMContentLoaded', async () => {
   window.aspirasiStore.subscribeRealtime();
 });
 
+async function loadInitialData() {
+  isLoadingAspirasi = true;
+  renderQuestionsList();
+
+  await Promise.all([
+    window.authStore.fetchMe(),
+    window.aspirasiStore.fetchAll()
+  ]);
+
+  isLoadingAspirasi = false;
+  renderAuthUI();
+  renderCounters();
+  renderRoleBanner();
+  renderQuestionsList();
+}
+
+async function retryLoadAspirasi() {
+  isLoadingAspirasi = true;
+  renderQuestionsList();
+  await window.aspirasiStore.fetchAll();
+  isLoadingAspirasi = false;
+  renderCounters();
+  renderQuestionsList();
+}
+
 function initModalListeners() {
   // Close modals when clicking on dark backdrop
   document.addEventListener('click', (e) => {
     if (e.target.classList.contains('custom-modal-backdrop')) {
-      e.target.classList.remove('open');
+      closeAllModals();
     }
   });
 
-  // Close modals when pressing Escape key
+  // Close modals or mobile menu when pressing Escape key
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
-      document.querySelectorAll('.custom-modal-backdrop.open').forEach(m => m.classList.remove('open'));
+      closeAllModals();
+      const mobileMenu = document.getElementById('mobile-menu');
+      const mobileToggle = document.getElementById('mobile-menu-toggle');
+      if (mobileMenu && mobileMenu.classList.contains('open')) {
+        mobileMenu.classList.remove('open');
+        if (mobileToggle) {
+          mobileToggle.setAttribute('aria-expanded', 'false');
+          mobileToggle.focus();
+        }
+      }
     }
   });
+}
+
+function closeAllModals() {
+  document.querySelectorAll('.custom-modal-backdrop.open').forEach(m => m.classList.remove('open'));
+  activeModalQuestionId = null;
+  if (lastFocusedElement && typeof lastFocusedElement.focus === 'function') {
+    lastFocusedElement.focus();
+    lastFocusedElement = null;
+  }
 }
 
 /* =========================================================================
@@ -147,8 +183,12 @@ function switchPage(pageId, updateUrl = true) {
 
 function toggleMobileMenu() {
   const menu = document.getElementById('mobile-menu');
+  const toggleBtn = document.getElementById('mobile-menu-toggle');
   if (menu) {
-    menu.classList.toggle('open');
+    const isOpen = menu.classList.toggle('open');
+    if (toggleBtn) {
+      toggleBtn.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
+    }
   }
 }
 
@@ -168,53 +208,49 @@ function renderAuthUI() {
   if (user) {
     // Logged in user badge and logout button
     const isAdm = user.role === 'admin';
-    const badgeIcon = isAdm ? '🛡️' : '📝';
+    const roleLabel = isAdm ? 'Admin' : 'Sekretariat';
     const badgeClass = isAdm ? 'user-badge-admin' : 'user-badge-sekre';
 
     navHtml = `
       <div class="user-badge-nav ${badgeClass}" title="Masuk sebagai ${escapeHtml(user.roleTitle)}">
-        <span>${badgeIcon}</span>
-        <span>${escapeHtml(user.name)}</span>
+        <span>${roleLabel}: ${escapeHtml(user.name)}</span>
       </div>
-      <button onclick="handleLogout()" class="btn btn-secondary btn-sm" title="Keluar sesi">
+      <button type="button" onclick="handleLogout()" class="btn btn-secondary btn-sm" title="Keluar sesi">
         <span>Keluar</span>
       </button>
     `;
 
     mobileHtml = `
-      <div style="display:flex; justify-content:space-between; align-items:center;">
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
         <span class="user-badge-nav ${badgeClass}">
-          <span>${badgeIcon}</span>
-          <span>${escapeHtml(user.name)}</span>
+          <span>${roleLabel}: ${escapeHtml(user.name)}</span>
         </span>
-        <button onclick="handleLogout()" class="btn btn-secondary btn-sm">Keluar</button>
+        <button type="button" onclick="handleLogout()" class="btn btn-secondary btn-sm">Keluar</button>
       </div>
     `;
 
     toolbarHtml = `
       <div class="user-badge-nav ${badgeClass}" style="margin-left:auto;">
-        <span>${badgeIcon}</span>
         <span>Mode Aktif: <strong>${isAdm ? 'Admin Penuh' : 'Sekretariat'}</strong></span>
       </div>
     `;
   } else {
     // Guest view: Show Login Button
     navHtml = `
-      <button onclick="openLoginModal()" class="btn btn-secondary btn-sm" style="border-color:var(--primary); color:var(--primary-dark);">
-        <svg viewBox="0 0 24 24" style="width:14px;height:14px;fill:currentColor;"><path d="M12.65 10C11.83 7.67 9.61 6 7 6c-3.31 0-6 2.69-6 6s2.69 6 6 6c2.61 0 4.83-1.67 5.65-4H17v4h4v-4h2v-4H12.65zM7 14c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2z"/></svg>
+      <button type="button" onclick="openLoginModal()" class="btn btn-secondary btn-sm">
         <span>Login Pengurus</span>
       </button>
     `;
 
     mobileHtml = `
-      <button onclick="openLoginModal(); toggleMobileMenu();" class="btn btn-primary btn-sm btn-full">
-        <span>🔑 Login Pengurus MPK (Admin / Sekre)</span>
+      <button type="button" onclick="openLoginModal(); toggleMobileMenu();" class="btn btn-primary btn-sm btn-full">
+        <span>Login Pengurus MPK</span>
       </button>
     `;
 
     toolbarHtml = `
-      <button onclick="openLoginModal()" class="btn btn-secondary btn-sm" style="margin-left:auto; border-color:var(--slate-300);">
-        <span>🔑 Login Pengurus untuk Menjawab</span>
+      <button type="button" onclick="openLoginModal()" class="btn btn-secondary btn-sm" style="margin-left:auto;">
+        <span>Login Pengurus untuk Menjawab</span>
       </button>
     `;
   }
@@ -225,6 +261,7 @@ function renderAuthUI() {
 }
 
 function openLoginModal() {
+  lastFocusedElement = document.activeElement;
   const modal = document.getElementById('login-modal');
   if (modal) {
     modal.classList.add('open');
@@ -234,8 +271,7 @@ function openLoginModal() {
 }
 
 function closeLoginModal() {
-  const modal = document.getElementById('login-modal');
-  if (modal) modal.classList.remove('open');
+  closeAllModals();
 }
 
 async function handleLoginSubmit(event) {
@@ -280,13 +316,12 @@ function renderRoleBanner() {
 
   if (!user) {
     bannerContainer.innerHTML = `
-      <div class="role-banner" style="background:#ffffff; border:1px solid var(--slate-200); color:var(--slate-600);">
-        <div style="display:flex; align-items:center; gap:8px;">
-          <span>👤</span>
-          <span><strong>Mode Pengunjung (Siswa Umum):</strong> Seluruh aspirasi disajikan secara anonim. Anda dapat membaca dan memberikan dukungan (*upvote*).</span>
+      <div class="role-banner">
+        <div>
+          <strong>Mode Pengunjung (Siswa Umum):</strong> Seluruh aspirasi disajikan secara anonim. Anda dapat membaca dan memberikan dukungan.
         </div>
-        <button onclick="openLoginModal()" style="background:none; border:none; color:var(--primary); font-weight:700; cursor:pointer; text-decoration:underline;">
-          Login Pengurus →
+        <button type="button" onclick="openLoginModal()" class="inline-text-btn">
+          Login Pengurus
         </button>
       </div>
     `;
@@ -296,19 +331,16 @@ function renderRoleBanner() {
   if (user.role === 'admin') {
     bannerContainer.innerHTML = `
       <div class="role-banner role-banner-admin">
-        <div style="display:flex; align-items:center; gap:8px;">
-          <span style="font-size:1.1rem;">🛡️</span>
-          <div>
-            <strong>Login sebagai Administrator MPK (Akses Penuh):</strong>
-            <p style="font-size:0.75rem; margin-top:2px;">Anda memiliki wewenang untuk menanggapi, mengedit jawaban, menghapus pertanyaan, dan mengunduh rekap data.</p>
-          </div>
+        <div>
+          <strong>Login sebagai Administrator MPK (Akses Penuh):</strong>
+          <p style="font-size:0.82rem; margin-top:2px;">Anda berwenang menanggapi, mengedit jawaban, menghapus pertanyaan, dan mengunduh rekap data.</p>
         </div>
         <div class="admin-control-bar">
-          <button onclick="exportDataJSON()" class="btn btn-secondary btn-sm" title="Unduh seluruh data aspirasi ke format JSON">
-            <span>📥 Unduh Data Rekap</span>
+          <button type="button" onclick="exportDataJSON()" class="btn btn-secondary btn-sm" title="Unduh seluruh data aspirasi ke format JSON">
+            <span>Unduh Data Rekap</span>
           </button>
-          <button onclick="resetDataDemo()" class="btn btn-secondary btn-sm" title="Pulihkan data bawaan awal">
-            <span>↺ Reset Data Demo</span>
+          <button type="button" onclick="resetDataDemo()" class="btn btn-secondary btn-sm" title="Pulihkan data bawaan awal">
+            <span>Reset Data Demo</span>
           </button>
         </div>
       </div>
@@ -316,14 +348,11 @@ function renderRoleBanner() {
   } else if (user.role === 'sekre') {
     bannerContainer.innerHTML = `
       <div class="role-banner role-banner-sekre">
-        <div style="display:flex; align-items:center; gap:8px;">
-          <span style="font-size:1.1rem;">📝</span>
-          <div>
-            <strong>Login sebagai Sekretariat MPK (Mode Menjawab Aspirasi):</strong>
-            <p style="font-size:0.75rem; margin-top:2px;">Anda berwenang menulis dan mempublikasikan tanggapan resmi MPK atas aspirasi siswa (tanpa izin menghapus data).</p>
-          </div>
+        <div>
+          <strong>Login sebagai Sekretariat MPK (Mode Menjawab Aspirasi):</strong>
+          <p style="font-size:0.82rem; margin-top:2px;">Anda berwenang menulis dan mempublikasikan tanggapan resmi MPK atas aspirasi siswa.</p>
         </div>
-        <span class="brand-tag" style="background:#fee2e2; color:#991b1b;">Hak Akses: Menjawab Aspirasi</span>
+        <span class="proker-tag">Hak Akses: Menjawab Aspirasi</span>
       </div>
     `;
   }
@@ -371,13 +400,13 @@ function toggleAnonymousInput(checkbox) {
   if (checkbox.checked) {
     nameInput.value = '';
     nameInput.disabled = true;
-    nameInput.placeholder = '🔒 Identitas 100% Dirahasiakan (Anonim)';
-    nameInput.style.backgroundColor = 'var(--slate-100)';
+    nameInput.placeholder = 'Identitas 100% Dirahasiakan (Anonim)';
+    nameInput.style.backgroundColor = 'var(--paper-alt)';
     nameInput.style.cursor = 'not-allowed';
   } else {
     nameInput.disabled = false;
-    nameInput.placeholder = 'Contoh: Siswa Kelas XI-IPA / Fulan (Kosongkan jika ingin anonim)';
-    nameInput.style.backgroundColor = '#ffffff';
+    nameInput.placeholder = 'Contoh: Siswa Kelas XI-IPA (kosongkan jika ingin anonim)';
+    nameInput.style.backgroundColor = 'var(--surface)';
     nameInput.style.cursor = 'text';
   }
 }
@@ -426,22 +455,26 @@ async function handleFormSubmit(event) {
   } finally {
     submitBtn.disabled = false;
     submitBtn.innerHTML = `
-      <svg viewBox="0 0 24 24" style="width:16px;height:16px;fill:currentColor;"><path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z"/></svg>
-      <span>Kirim Pesan / Pertanyaan Sekarang</span>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z"/></svg>
+      <span>Kirim Aspirasi Sekarang</span>
     `;
   }
 }
 
 function openConfirmModal(ticketId) {
+  lastFocusedElement = document.activeElement;
   const modal = document.getElementById('confirm-modal');
   const ticketLabel = document.getElementById('confirm-modal-ticket-id');
   if (ticketLabel) ticketLabel.textContent = `#${ticketId}`;
-  if (modal) modal.classList.add('open');
+  if (modal) {
+    modal.classList.add('open');
+    const firstBtn = modal.querySelector('button');
+    if (firstBtn) firstBtn.focus();
+  }
 }
 
 function closeConfirmModalAndStay() {
-  const modal = document.getElementById('confirm-modal');
-  if (modal) modal.classList.remove('open');
+  closeAllModals();
 }
 
 function closeConfirmModalAndGo() {
@@ -508,7 +541,31 @@ function resetFilters() {
 function renderQuestionsList() {
   const container = document.getElementById('questions-container');
   const emptyState = document.getElementById('empty-state');
+  const loadingState = document.getElementById('loading-state');
+  const errorState = document.getElementById('error-state');
+  const errorMsg = document.getElementById('error-state-message');
   if (!container) return;
+
+  if (isLoadingAspirasi) {
+    container.innerHTML = '';
+    if (emptyState) emptyState.style.display = 'none';
+    if (errorState) errorState.style.display = 'none';
+    if (loadingState) loadingState.style.display = 'block';
+    return;
+  }
+
+  if (loadingState) loadingState.style.display = 'none';
+
+  const allItems = window.aspirasiStore.getAll();
+  if (window.aspirasiStore.lastError && allItems.length === 0) {
+    container.innerHTML = '';
+    if (emptyState) emptyState.style.display = 'none';
+    if (errorMsg) errorMsg.textContent = window.aspirasiStore.lastError;
+    if (errorState) errorState.style.display = 'block';
+    return;
+  }
+
+  if (errorState) errorState.style.display = 'none';
 
   const searchInput = document.getElementById('search-input');
   const catFilter = document.getElementById('filter-category');
@@ -516,7 +573,7 @@ function renderQuestionsList() {
   const query = searchInput ? searchInput.value.toLowerCase().trim() : '';
   const selectedCat = catFilter ? catFilter.value : 'all';
 
-  let items = window.aspirasiStore.getAll();
+  let items = allItems;
 
   // Status Filter
   if (currentFilterStatus !== 'all') {
@@ -561,21 +618,21 @@ function renderQuestionsList() {
     if (item.status === 'answered') {
       statusBadge = `
         <span class="badge-status badge-answered">
-          <svg viewBox="0 0 24 24"><path d="M9 16.2L4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4L9 16.2z"/></svg>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 16.2L4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4L9 16.2z"/></svg>
           <span>Sudah Terjawab</span>
         </span>
       `;
     } else if (item.status === 'in_review') {
       statusBadge = `
         <span class="badge-status badge-review">
-          <svg viewBox="0 0 24 24"><path d="M6 2v6h.01L6 8.01 10 12l-4 4 .01.01H6V22h12v-5.99h-.01L18 16l-4-4 4-3.99-.01-.01H18V2H6z"/></svg>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 2v6h.01L6 8.01 10 12l-4 4 .01.01H6V22h12v-5.99h-.01L18 16l-4-4 4-3.99-.01-.01H18V2H6z"/></svg>
           <span>Sedang Ditinjau</span>
         </span>
       `;
     } else {
       statusBadge = `
         <span class="badge-status badge-pending">
-          <svg viewBox="0 0 24 24"><path d="M11.99 2C6.47 2 2 6.48 2 12s4.47 10 9.99 10C17.52 22 22 17.52 22 12S17.52 2 11.99 2zM12 20c-4.42 0-8-3.58-8-8s3.58-8 8-8 8 3.58 8 8-3.58 8-8 8zm.5-13H11v6l5.25 3.15.75-1.23-4.5-2.67z"/></svg>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11.99 2C6.47 2 2 6.48 2 12s4.47 10 9.99 10C17.52 22 22 17.52 22 12S17.52 2 11.99 2zM12 20c-4.42 0-8-3.58-8-8s3.58-8 8-8 8 3.58 8 8-3.58 8-8 8zm.5-13H11v6l5.25 3.15.75-1.23-4.5-2.67z"/></svg>
           <span>Menunggu Respon</span>
         </span>
       `;
@@ -588,12 +645,9 @@ function renderQuestionsList() {
         <div class="q-answer-box">
           <div class="q-answer-header">
             <div class="q-responder">
-              <div class="q-responder-badge">
-                <svg viewBox="0 0 24 24"><path d="M9 16.2L4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4L9 16.2z"/></svg>
-              </div>
-              <span>Tanggapan Resmi: ${escapeHtml(item.answeredBy || 'Pengurus MPK MAN 1 Jember')}</span>
+              Tanggapan Resmi: ${escapeHtml(item.answeredBy || 'Pengurus MPK MAN 1 Jember')}
             </div>
-            <span class="q-answer-date">🕒 ${escapeHtml(item.answeredAt || '-')}</span>
+            <span class="q-answer-date">${escapeHtml(item.answeredAt || '-')}</span>
           </div>
           <div class="q-answer-content">${escapeHtml(item.officialAnswer)}</div>
         </div>
@@ -601,7 +655,7 @@ function renderQuestionsList() {
     } else {
       answerHtml = `
         <div class="q-pending-box">
-          ⏳ Pertanyaan telah tercatat dalam sistem dan sedang dalam antrean pembahasan komisi MPK terkait.
+          Pertanyaan telah tercatat dalam sistem dan sedang dalam antrean pembahasan komisi MPK terkait.
         </div>
       `;
     }
@@ -613,47 +667,39 @@ function renderQuestionsList() {
     let roleActionsHtml = '';
     if (isAdm) {
       roleActionsHtml = `
-        <div class="q-admin-actions" style="background:#fffbeb; border:1px solid #fde68a;">
-          <span style="font-size:0.75rem; font-weight:800; color:#92400e; margin-right:auto;">
-            🛡️ Aksi Admin:
-          </span>
-          <button onclick="openAnswerModal('${item.id}')" class="btn btn-primary btn-sm">
-            <span>✏️ ${item.officialAnswer ? 'Edit Tanggapan' : 'Tanggapi Aspirasi'}</span>
+        <div class="q-admin-actions">
+          <span class="q-admin-label">Aksi Admin</span>
+          <button type="button" onclick="openAnswerModal('${item.id}')" class="btn btn-primary btn-sm">
+            <span>${item.officialAnswer ? 'Edit Tanggapan' : 'Tanggapi Aspirasi'}</span>
           </button>
-          <button onclick="deleteQuestionItem('${item.id}')" class="btn btn-secondary btn-sm" style="color:#ef4444;" title="Hapus Aspirasi">
-            <span>🗑️ Hapus</span>
+          <button type="button" onclick="deleteQuestionItem('${item.id}')" class="btn btn-danger btn-sm" title="Hapus Aspirasi">
+            <span>Hapus</span>
           </button>
         </div>
       `;
     } else if (isSek) {
       roleActionsHtml = `
-        <div class="q-admin-actions" style="background:#fff1f2; border:1px solid #fecdd3;">
-          <span style="font-size:0.75rem; font-weight:800; color:#9f1239; margin-right:auto;">
-            📝 Aksi Sekretariat:
-          </span>
-          <button onclick="openAnswerModal('${item.id}')" class="btn btn-primary btn-sm">
-            <span>✏️ ${item.officialAnswer ? 'Edit Tanggapan' : 'Jawab Pertanyaan Ini'}</span>
+        <div class="q-admin-actions">
+          <span class="q-admin-label">Aksi Sekretariat</span>
+          <button type="button" onclick="openAnswerModal('${item.id}')" class="btn btn-primary btn-sm">
+            <span>${item.officialAnswer ? 'Edit Tanggapan' : 'Jawab Pertanyaan'}</span>
           </button>
         </div>
       `;
     }
 
     return `
-      <div class="q-card">
+      <article class="q-card">
         <div class="q-header">
           <div class="q-meta">
             <span class="q-ticket-badge">#${escapeHtml(item.id)}</span>
-            <span class="q-cat-badge">🏷️ ${escapeHtml(item.category)}</span>
-            <span class="q-date">📅 ${escapeHtml(item.createdAt)}</span>
+            <span class="q-cat-badge">${escapeHtml(item.category)}</span>
+            <span class="q-date">${escapeHtml(item.createdAt)}</span>
           </div>
           <div>${statusBadge}</div>
         </div>
 
-        <!-- Strict Anonymity (Author name is 100% hidden) -->
-        <div class="q-author-pill">
-          <svg viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 3c1.66 0 3 1.34 3 3s-1.34 3-3 3-3-1.34-3-3 1.34-3 3-3zm0 14.2c-2.5 0-4.71-1.28-6-3.22.03-1.99 4-3.08 6-3.08 1.99 0 5.97 1.09 6 3.08-1.29 1.94-3.5 3.22-6 3.22z"/></svg>
-          <span>Pengirim: <strong>Anonim</strong> (Identitas Penulis Dirahasiakan)</span>
-        </div>
+        <p class="q-author-note">Pengirim: <strong>Anonim</strong> (Identitas dirahasiakan)</p>
 
         <div class="q-question-text">
           ${escapeHtml(item.question)}
@@ -662,17 +708,17 @@ function renderQuestionsList() {
         ${answerHtml}
 
         <div class="q-footer">
-          <button onclick="upvoteQuestion('${item.id}')" class="btn-upvote" title="Klik untuk mendukung aspirasi ini">
-            <svg viewBox="0 0 24 24"><path d="M1 21h4V9H1v12zm22-11c0-1.1-.9-2-2-2h-6.31l.95-4.57.03-.32c0-.41-.17-.79-.44-1.06L14.17 1 7.59 7.59C7.22 7.95 7 8.45 7 9v10c0 1.1.9 2 2 2h9c.83 0 1.54-.5 1.84-1.22l3.02-7.05c.09-.23.14-.47.14-.73v-2z"/></svg>
+          <button type="button" onclick="upvoteQuestion('${item.id}')" class="btn-upvote" title="Klik untuk mendukung aspirasi ini">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 21h4V9H1v12zm22-11c0-1.1-.9-2-2-2h-6.31l.95-4.57.03-.32c0-.41-.17-.79-.44-1.06L14.17 1 7.59 7.59C7.22 7.95 7 8.45 7 9v10c0 1.1.9 2 2 2h9c.83 0 1.54-.5 1.84-1.22l3.02-7.05c.09-.23.14-.47.14-.73v-2z"/></svg>
             <span>Dukung Aspirasi</span>
-            <strong style="margin-left:4px;">${item.upvotes || 0}</strong>
+            <strong>${item.upvotes || 0}</strong>
           </button>
 
-          <span style="font-size:0.75rem; color:var(--slate-400);">Siswa MAN 1 Jember</span>
+          <span class="q-sender-tag">Siswa MAN 1 Jember</span>
         </div>
 
         ${roleActionsHtml}
-      </div>
+      </article>
     `;
   }).join('');
 }
@@ -711,7 +757,7 @@ function openAnswerModal(id) {
   const responderInput = document.getElementById('modal-input-responder');
   const answerText = document.getElementById('modal-input-answer');
 
-  if (ticketEl) ticketEl.textContent = `#${target.id} — Kategori: ${target.category}`;
+  if (ticketEl) ticketEl.textContent = `#${target.id} (${target.category})`;
   if (questionEl) questionEl.textContent = `"${target.question}"`;
   if (statusSelect) statusSelect.value = target.status || 'answered';
 
@@ -728,13 +774,15 @@ function openAnswerModal(id) {
 
   if (answerText) answerText.value = target.officialAnswer || '';
 
-  if (modal) modal.classList.add('open');
+  if (modal) {
+    lastFocusedElement = document.activeElement;
+    modal.classList.add('open');
+    if (statusSelect) statusSelect.focus();
+  }
 }
 
 function closeAnswerModal() {
-  const modal = document.getElementById('answer-modal');
-  if (modal) modal.classList.remove('open');
-  activeModalQuestionId = null;
+  closeAllModals();
 }
 
 async function saveAnswerFromModal() {
@@ -827,10 +875,7 @@ function showToast(message, type = 'success') {
 
   const toast = document.createElement('div');
   toast.className = `toast-msg toast-${type}`;
-  toast.innerHTML = `
-    <span>${type === 'success' ? '✅' : '⚠️'}</span>
-    <span>${escapeHtml(message)}</span>
-  `;
+  toast.textContent = message;
 
   container.appendChild(toast);
 
